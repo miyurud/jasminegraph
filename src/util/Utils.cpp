@@ -1112,6 +1112,23 @@ std::map<std::string, std::string> Utils::getMetricMap(std::string metricName) {
     return map;
 }
 
+bool Utils::isMetricFresh(const std::string& timestamp, std::time_t now, int maxAgeSeconds) {
+    if (maxAgeSeconds < 0 || timestamp.empty()) {
+        return false;
+    }
+
+    try {
+        size_t parsedLength = 0;
+        const std::time_t lastSeen = static_cast<std::time_t>(std::stoll(timestamp, &parsedLength));
+        if (parsedLength != timestamp.size() || lastSeen < 0) {
+            return false;
+        }
+        return lastSeen <= now && now - lastSeen <= maxAgeSeconds;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
 // collect history of metrics
 
 std::unordered_map<std::string, Utils::MetricHistory> Utils::getMetricsForHosts(

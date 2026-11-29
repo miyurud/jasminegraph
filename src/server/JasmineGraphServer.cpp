@@ -909,10 +909,19 @@ JasmineGraphServer::worker JasmineGraphServer::getDesignatedWorker() {
     // Step 2: Fetch metric history for all hosts for the last N seconds
     int secondsBack = 300;  // last 5 minutes, configurable
     auto hostMetrics = Utils::getMetricsForHosts(metricNames, secondsBack);
+    const auto workerLastSeen = Utils::getMetricMap("worker_last_seen_timestamp");
+    const std::time_t now = std::time(nullptr);
+    constexpr int WORKER_METRIC_MAX_AGE_SECONDS = 120;
 
     // Step 3: Iterate through each worker and compute scores
     for (auto &worker : hostWorkerList) {
         std::string host = worker.hostname +":"+ std::to_string(worker.port);
+        const auto lastSeen = workerLastSeen.find(host);
+        if (lastSeen == workerLastSeen.end() ||
+            !Utils::isMetricFresh(lastSeen->second, now, WORKER_METRIC_MAX_AGE_SECONDS)) {
+            server_logger.warn("Ignoring stale or missing metrics for worker: " + host);
+            continue;
+        }
         if (hostMetrics.find(host) == hostMetrics.end()) {
             server_logger.warn("No metrics found for host: " + host);
             continue;
