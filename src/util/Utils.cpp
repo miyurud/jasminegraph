@@ -30,6 +30,7 @@ limitations under the License.
 #include <system_error>
 #include <regex>
 #include <sstream>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 #include <random>
@@ -1119,12 +1120,15 @@ bool Utils::isMetricFresh(const std::string& timestamp, std::time_t now, int max
 
     try {
         size_t parsedLength = 0;
-        const std::time_t lastSeen = static_cast<std::time_t>(std::stoll(timestamp, &parsedLength));
-        if (parsedLength != timestamp.size() || lastSeen < 0) {
+        const std::time_t lastSeenTimestamp = static_cast<std::time_t>(std::stoll(timestamp, &parsedLength));
+        if (parsedLength != timestamp.size() ||
+            (lastSeenTimestamp < 0)) {
             return false;
         }
-        return lastSeen <= now && now - lastSeen <= maxAgeSeconds;
-    } catch (const std::exception&) {
+        return (lastSeenTimestamp <= now) && ((now - lastSeenTimestamp) <= maxAgeSeconds);
+    } catch (const std::invalid_argument&) {
+        return false;
+    } catch (const std::out_of_range&) {
         return false;
     }
 }

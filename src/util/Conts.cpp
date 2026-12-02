@@ -83,6 +83,7 @@ const std::string Conts::FLAGS::VALIDATE_ITER = "validate_iter";
 const std::string Conts::FLAGS::EPOCHS = "epochs";
 
 const std::string Conts::SLA_CATEGORY::LATENCY = "latency";
+const int Conts::WORKER_METRIC_MAX_AGE_SECONDS = 120;
 
 const std::string Conts::PARAM_KEYS::ERROR_MESSAGE = "errorResponse";
 const std::string Conts::PARAM_KEYS::MASTER_IP = "masterIP";
