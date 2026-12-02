@@ -29,6 +29,15 @@ TEST(UtilsTest, TestGetJasmineGraphProperty) {
     ASSERT_EQ(Utils::getJasmineGraphProperty("org.jasminegraph.server.host"), "172.28.5.7");
 }
 
+TEST(UtilsTest, TestMetricFreshness) {
+    const std::time_t now = 1000;
+    EXPECT_TRUE(Utils::isMetricFresh("900", now, 120));
+    EXPECT_FALSE(Utils::isMetricFresh("879", now, 120));
+    EXPECT_FALSE(Utils::isMetricFresh("1001", now, 120));
+    EXPECT_FALSE(Utils::isMetricFresh("invalid", now, 120));
+    EXPECT_FALSE(Utils::isMetricFresh("900", now, -1));
+}
+
 TEST(UtilsTest, TestGetFileContentAsString) {
     auto actual = Utils::getFileContentAsString(TEST_RESOURCE_DIR "sample.yaml");
     ASSERT_EQ(testSample, actual);
