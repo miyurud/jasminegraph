@@ -146,6 +146,8 @@ class Conts {
         static const std::string MODEL_ID;
     };
 
+    static const int WORKER_METRIC_MAX_AGE_SECONDS;
+
     struct SLA_CATEGORY {
         static const std::string LATENCY;
     };

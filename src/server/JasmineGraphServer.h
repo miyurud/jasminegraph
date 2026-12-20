@@ -119,6 +119,7 @@ class JasmineGraphServer {
         std::string hostname;
         int port;
         int dataPort;
+        int id = -1;
     };
 
     // Deprecated (07-08-2023): workerPartitions should not be used in future. Instead use workerPartition.

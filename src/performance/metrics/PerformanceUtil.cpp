@@ -15,6 +15,8 @@ limitations under the License.
 
 #include "../../server/JasmineGraphServer.h"
 
+#include <ctime>
+
 using namespace std::chrono;
 std::map<std::string, std::vector<ResourceUsageInfo>> resourceUsageMap;
 
@@ -123,6 +125,7 @@ int PerformanceUtil::collectPerformanceStatistics() {
 
     int socketCount = StatisticsCollector::getSocketCount();
     Utils::send_job("", "socket_count", std::to_string(socketCount));
+    Utils::send_job("", "worker_last_seen_timestamp", std::to_string(std::time(nullptr)));
     scheduler_logger.info("Pushed performance metrics");
     return 0;
 }

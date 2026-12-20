@@ -187,7 +187,10 @@ std::string K8sWorkerController::spawnWorker(int workerId) {
     controller_logger.info("Worker " + to_string(workerId) + " responded");
 
     JasmineGraphServer::worker worker = {
-        .hostname = ip, .port = Conts::JASMINEGRAPH_INSTANCE_PORT, .dataPort = Conts::JASMINEGRAPH_INSTANCE_DATA_PORT};
+        .hostname = ip,
+        .port = Conts::JASMINEGRAPH_INSTANCE_PORT,
+        .dataPort = Conts::JASMINEGRAPH_INSTANCE_DATA_PORT,
+        .id = workerId};
     K8sWorkerController::workerList.push_back(worker);
     std::string insertQuery =
         "INSERT INTO worker (host_idhost, server_port, server_data_port, name, ip, idworker) "
@@ -285,7 +288,8 @@ int K8sWorkerController::attachExistingWorkers() {
                     std::string ip(service->spec->cluster_ip);
                     JasmineGraphServer::worker worker = {.hostname = ip,
                                                          .port = Conts::JASMINEGRAPH_INSTANCE_PORT,
-                                                         .dataPort = Conts::JASMINEGRAPH_INSTANCE_DATA_PORT};
+                                                         .dataPort = Conts::JASMINEGRAPH_INSTANCE_DATA_PORT,
+                                                         .id = workerId};
                     K8sWorkerController::workerList.push_back(worker);
                     std::string insertQuery =
                         "INSERT INTO worker (host_idhost, server_port, server_data_port, name, ip, idworker) "

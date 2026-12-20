@@ -17,6 +17,7 @@ limitations under the License.
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -198,6 +199,8 @@ class Utils {
   static std::string send_job(std::string job_group_name, std::string metric_name, std::string metric_value);
 
   static map<string, string> getMetricMap(string metricName);
+
+  static bool isMetricFresh(const std::string& timestamp, std::time_t now, int maxAgeSeconds);
 
   static std::unordered_map<std::string, MetricHistory> getMetricsForHosts(const std::vector<std::string>& metricNames,
                                                                            int secondsBack);

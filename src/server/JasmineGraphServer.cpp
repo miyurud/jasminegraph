@@ -28,6 +28,7 @@ limitations under the License.
 #include "../k8s/K8sWorkerController.h"
 #include "../ml/trainer/JasmineGraphTrainingSchedular.h"
 #include "../scale/scaler.h"
+#include "../util/Conts.h"
 #include "JasmineGraphInstance.h"
 #include "JasmineGraphInstanceProtocol.h"
 
@@ -290,7 +291,7 @@ void JasmineGraphServer::start_workers() {
         while (portCount < numberOfWorkersPerHost) {
             portVector.push_back(workerPort);
             dataPortVector.push_back(workerDataPort);
-            hostWorkerList.push_back({*it, workerPort, workerDataPort});
+            hostWorkerList.push_back({*it, workerPort, workerDataPort, workerIDCounter});
             // FIXME: When there are more than 1 worker in the same host, one workers ports will replace the entries of
             // other workers port entries in hostPortMap
             hostPortMap[*it] = make_pair(workerPort, workerDataPort);
@@ -309,7 +310,7 @@ void JasmineGraphServer::start_workers() {
         if (hostListModeNWorkers > 0) {
             portVector.push_back(workerPort);
             dataPortVector.push_back(workerDataPort);
-            hostWorkerList.push_back({*it, workerPort, workerDataPort});
+            hostWorkerList.push_back({*it, workerPort, workerDataPort, workerIDCounter});
             hostPortMap[*it] = make_pair(workerPort, workerDataPort);
             hostListModeNWorkers--;
             string is_public = "false";
@@ -909,10 +910,18 @@ JasmineGraphServer::worker JasmineGraphServer::getDesignatedWorker() {
     // Step 2: Fetch metric history for all hosts for the last N seconds
     int secondsBack = 300;  // last 5 minutes, configurable
     auto hostMetrics = Utils::getMetricsForHosts(metricNames, secondsBack);
+    const auto workerLastSeenTimestamp = Utils::getMetricMap("worker_last_seen_timestamp");
+    const std::time_t now = std::time(nullptr);
 
     // Step 3: Iterate through each worker and compute scores
     for (auto &worker : hostWorkerList) {
         std::string host = worker.hostname +":"+ std::to_string(worker.port);
+        const auto lastSeen = workerLastSeenTimestamp.find(host);
+        if (lastSeen == workerLastSeenTimestamp.end() ||
+            !Utils::isMetricFresh(lastSeen->second, now, Conts::WORKER_METRIC_MAX_AGE_SECONDS)) {
+            server_logger.warn("Ignoring stale or missing metrics for worker ID: " + std::to_string(worker.id));
+            continue;
+        }
         if (hostMetrics.find(host) == hostMetrics.end()) {
             server_logger.warn("No metrics found for host: " + host);
             continue;
