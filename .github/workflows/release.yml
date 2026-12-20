@@ -57,6 +57,13 @@ jobs:
 
         - name: Docker Build
           run: |
+            if [[ ! "${TAG}" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+              echo "::error::Tag '${TAG}' contains unsupported characters for a version string."
+              exit 1
+            fi
+            VERSION="${TAG#v}"
+            sed -i "s#^org.jasminegraph.server.version=.*#org.jasminegraph.server.version=${VERSION}#" ./conf/jasminegraph-server.properties
+            grep -qx "org.jasminegraph.server.version=${VERSION}" ./conf/jasminegraph-server.properties
             sed -i "s#org.jasminegraph.k8s.image=.*#org.jasminegraph.k8s.image=${IMAGE}#" ./conf/jasminegraph-server.properties
             docker build -t "jasminegraph:temp" .
             CONTAINER_ID=$(docker create "jasminegraph:temp")
