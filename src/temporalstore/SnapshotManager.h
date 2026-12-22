@@ -20,30 +20,14 @@ limitations under the License.
 #include <mutex>
 
 /**
- * SnapshotManager - Manages snapshot lifecycle and triggers
- *
- * Responsibilities:
- * - Track current snapshot ID
- * - Determine when to close current snapshot and open new one
- * - Support multiple snapshot strategies (time-based, count-based, hybrid)
- *
- * Example:
- *   SnapshotManager mgr(60, 10000, "hybrid");  // 60 sec OR 10K edges
- *
- *   while (streaming) {
- *       mgr.recordEdge();
- *       if (mgr.shouldCreateSnapshot()) {
- *           mgr.closeCurrentSnapshot();
- *           mgr.openNewSnapshot();
- *       }
- *   }
+ * Decides when the open snapshot window closes and the next one opens.
  */
 class SnapshotManager {
  public:
     enum class SnapshotMode {
-        TIME_BASED,  // Create snapshot every T seconds
-        COUNT_BASED,  // Create snapshot every K edges
-        HYBRID  // Create when (time >= T) OR (edges >= K)
+        TIME_BASED,  // close after T seconds
+        COUNT_BASED,  // close after K edges
+        HYBRID  // close at whichever of T or K comes first
     };
 
  private:
@@ -51,178 +35,54 @@ class SnapshotManager {
     uint32_t graphId_;
     uint32_t partitionId_;
 
-    // Snapshot triggers
-    uint64_t currentEdgeCount_;
+    uint64_t currentEdgeCount_;  // edges recorded in the open snapshot
     std::chrono::time_point<std::chrono::system_clock> snapshotStartTime_;
 
-    // Configuration
     SnapshotMode mode_;
     uint64_t timeThresholdSeconds_;
     uint64_t edgeCountThreshold_;
 
-    // Thread safety
     mutable std::mutex mutex_;
 
-    // Helper to check if time threshold reached
-    bool isTimeThresholdReached() const {
-        auto now = std::chrono::system_clock::now();
-        auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
-            now - snapshotStartTime_).count();
-        return elapsed >= timeThresholdSeconds_;
-    }
+    bool isTimeThresholdReached() const;
 
-    // Helper to check if edge count threshold reached
-    bool isEdgeCountThresholdReached() const {
-        return currentEdgeCount_ >= edgeCountThreshold_;
-    }
+    bool isEdgeCountThresholdReached() const;
 
  public:
-    /**
-     * Constructor
-     * @param graphId Graph identifier
-     * @param partitionId Partition identifier
-     * @param timeThreshold Seconds between snapshots (for time-based/hybrid)
-     * @param edgeThreshold Edges per snapshot (for count-based/hybrid)
-     * @param mode Snapshot creation strategy
-     */
+    // timeThreshold is in seconds; edgeThreshold is edges per snapshot.
     SnapshotManager(uint32_t graphId,
                    uint32_t partitionId,
                    uint64_t timeThreshold = 60,
                    uint64_t edgeThreshold = 10000,
-                   SnapshotMode mode = SnapshotMode::HYBRID)
-        : currentSnapshotId_(0),
-          graphId_(graphId),
-          partitionId_(partitionId),
-          currentEdgeCount_(0),
-          snapshotStartTime_(std::chrono::system_clock::now()),
-          mode_(mode),
-          timeThresholdSeconds_(timeThreshold),
-          edgeCountThreshold_(edgeThreshold) {
-    }
+                   SnapshotMode mode = SnapshotMode::HYBRID);
 
-    /**
-     * Record that an edge was added (increments counter)
-     */
-    void recordEdge() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        currentEdgeCount_++;
-    }
+    void recordEdge();
 
-    /**
-     * Check if we should create a new snapshot based on current strategy
-     */
-    bool shouldCreateSnapshot() const {
-        std::lock_guard<std::mutex> lock(mutex_);
+    bool shouldCreateSnapshot() const;
 
-        switch (mode_) {
-            case SnapshotMode::TIME_BASED:
-                return isTimeThresholdReached();
+    // Returns the ID of the snapshot that was closed.
+    uint32_t closeCurrentSnapshot();
 
-            case SnapshotMode::COUNT_BASED:
-                return isEdgeCountThresholdReached();
+    // Returns the ID of the new snapshot.
+    uint32_t openNewSnapshot();
 
-            case SnapshotMode::HYBRID:
-                return isTimeThresholdReached() || isEdgeCountThresholdReached();
+    uint32_t getCurrentSnapshotId() const;
 
-            default:
-                return false;
-        }
-    }
+    uint64_t getCurrentEdgeCount() const;
 
-    /**
-     * Close current snapshot and prepare for next
-     * @return The snapshot ID that was just closed
-     */
-    uint32_t closeCurrentSnapshot() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        uint32_t closedSnapshotId = currentSnapshotId_;
+    uint32_t getGraphId() const;
 
-        // Reset counters
-        currentEdgeCount_ = 0;
-        snapshotStartTime_ = std::chrono::system_clock::now();
+    uint32_t getPartitionId() const;
 
-        return closedSnapshotId;
-    }
+    void updateThresholds(uint64_t timeThreshold, uint64_t edgeThreshold);
 
-    /**
-     * Open a new snapshot
-     * @return The new snapshot ID
-     */
-    uint32_t openNewSnapshot() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        currentSnapshotId_++;
-        currentEdgeCount_ = 0;
-        snapshotStartTime_ = std::chrono::system_clock::now();
-        return currentSnapshotId_;
-    }
+    void setMode(SnapshotMode mode);
 
-    /**
-     * Get current snapshot ID
-     */
-    uint32_t getCurrentSnapshotId() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return currentSnapshotId_;
-    }
+    // Used on restart to continue numbering after the snapshots already on disk.
+    void setCurrentSnapshotId(uint32_t snapshotId);
 
-    /**
-     * Get current edge count in this snapshot
-     */
-    uint64_t getCurrentEdgeCount() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return currentEdgeCount_;
-    }
-
-    /**
-     * Get graph ID
-     */
-    uint32_t getGraphId() const {
-        return graphId_;
-    }
-
-    /**
-     * Get partition ID
-     */
-    uint32_t getPartitionId() const {
-        return partitionId_;
-    }
-
-    /**
-     * Update thresholds dynamically
-     */
-    void updateThresholds(uint64_t timeThreshold, uint64_t edgeThreshold) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        timeThresholdSeconds_ = timeThreshold;
-        edgeCountThreshold_ = edgeThreshold;
-    }
-
-    /**
-     * Change snapshot mode
-     */
-    void setMode(SnapshotMode mode) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        mode_ = mode;
-    }
-
-    /**
-     * Set current snapshot ID (used when restoring from disk)
-     * This is typically called when restarting and continuing from existing snapshots
-     */
-    void setCurrentSnapshotId(uint32_t snapshotId) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        currentSnapshotId_ = snapshotId;
-        currentEdgeCount_ = 0;
-        snapshotStartTime_ = std::chrono::system_clock::now();
-    }
-
-    /**
-     * Convert string to SnapshotMode enum
-     */
-    static SnapshotMode stringToMode(const std::string& modeStr) {
-        if (modeStr == "time") return SnapshotMode::TIME_BASED;
-        if (modeStr == "count") return SnapshotMode::COUNT_BASED;
-        if (modeStr == "hybrid") return SnapshotMode::HYBRID;
-        return SnapshotMode::HYBRID;  // Default
-    }
+    // Accepts "time", "count" or "hybrid"; anything else maps to HYBRID.
+    static SnapshotMode stringToMode(const std::string& modeStr);
 };
 
 #endif  // SNAPSHOT_MANAGER_H

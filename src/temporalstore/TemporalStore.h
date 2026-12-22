@@ -27,26 +27,10 @@ limitations under the License.
 #include "TemporalStorePersistence.h"
 
 /**
- * TemporalStore - Main class for temporal graph storage
- *
- * Stores historical graph snapshots using:
- * - EdgeLifespanBitmap: Track edge existence across snapshots
- * - PropertyIntervalDictionary: Track property changes over time
- * - SnapshotManager: Manage snapshot lifecycle
- *
- * Example Usage:
- *   TemporalStore store(graphId, partitionId);
- *
- *  // Add edges
- *   store.addEdge("Alice", "Bob", currentSnapshot);
- *   store.addEdge("Bob", "Charlie", currentSnapshot);
- *
- *  // Update property
- *   store.updateNodeProperty("Alice", "city", "NYC", currentSnapshot);
- *
- *  // Query historical state
- *   bool existed = store.edgeExistsAtSnapshot("Alice", "Bob", 42);
- *   string city = store.getPropertyAtSnapshot("Alice", "city", 42);
+ * In-memory temporal store for one graph partition. Holds a bitmap per edge
+ * (which snapshots it appears in) and value histories for node and edge
+ * properties. saveBitmapIndexToDisk() moves the open window to disk and
+ * clears it from memory, so queries here only see the unsaved window.
  */
 class TemporalStore {
  public:
@@ -83,316 +67,85 @@ class TemporalStore {
     uint32_t graphId_;
     uint32_t partitionId_;
 
-    // Core data structures
     std::unordered_map<EdgeKey, EdgeLifespanBitmap, EdgeKey::Hash> edgeBitmaps_;
     std::map<std::string, PropertyIntervalDictionary> nodeProperties_;
     std::unordered_map<EdgeKey, PropertyIntervalDictionary, EdgeKey::Hash> edgeProperties_;
 
-    // Snapshot management
     std::unique_ptr<SnapshotManager> snapshotManager_;
 
-    // Thread safety
     mutable std::mutex mutex_;
 
-    // Statistics
     uint64_t totalEdgesTracked_;
     uint64_t totalNodesWithProperties_;
 
  public:
-    /**
-     * Constructor
-     */
+    // timeThreshold, edgeThreshold and mode configure the SnapshotManager.
     TemporalStore(uint32_t graphId,
                  uint32_t partitionId,
                  uint64_t timeThreshold = 60,
                  uint64_t edgeThreshold = 10000,
-                 SnapshotManager::SnapshotMode mode = SnapshotManager::SnapshotMode::HYBRID)
-        : graphId_(graphId),
-          partitionId_(partitionId),
-          totalEdgesTracked_(0),
-          totalNodesWithProperties_(0) {
-        snapshotManager_ = std::make_unique<SnapshotManager>(
-            graphId, partitionId, timeThreshold, edgeThreshold, mode);
-    }
+                 SnapshotManager::SnapshotMode mode = SnapshotManager::SnapshotMode::HYBRID);
 
-    /**
-     * Add or update an edge in the temporal store
-     * @param sourceId Source node ID
-     * @param destId Destination node ID
-     * @param snapshotId Current snapshot ID
-     * @return true if edge was newly added, false if it already existed
-     * @throws std::bad_alloc if memory allocation fails
-     */
+    // Sets the edge's bit for snapshotId. Returns true if the edge was not
+    // in memory before.
     bool addEdge(const std::string& sourceId,
                 const std::string& destId,
-                uint32_t snapshotId) {
-        bool inserted = false;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
+                uint32_t snapshotId);
 
-            auto emplaceResult = edgeBitmaps_.try_emplace(EdgeKey(sourceId, destId));
-            inserted = emplaceResult.second;
-            emplaceResult.first->second.setBit(snapshotId, true);
-            if (inserted) {
-                totalEdgesTracked_++;
-            }
-        }
-
-        // Keep counter update outside the store mutex to reduce lock hold time.
-        snapshotManager_->recordEdge();
-        return inserted;
-    }
-
-    /**
-     * Mark an edge as deleted (set bit to 0)
-     */
+    // Clears the edge's bit for snapshotId.
     void removeEdge(const std::string& sourceId,
                    const std::string& destId,
-                   uint32_t snapshotId) {
-        std::lock_guard<std::mutex> lock(mutex_);
+                   uint32_t snapshotId);
 
-        EdgeKey key(sourceId, destId);
-        auto it = edgeBitmaps_.find(key);
-        if (it != edgeBitmaps_.end()) {
-            it->second.setBit(snapshotId, false);
-        }
-    }
-
-    /**
-     * Check if edge exists at a specific snapshot
-     */
+    // True only if the edge's bit for this exact snapshot is set.
     bool edgeExistsAtSnapshot(const std::string& sourceId,
                              const std::string& destId,
-                             uint32_t snapshotId) const {
-        std::lock_guard<std::mutex> lock(mutex_);
+                             uint32_t snapshotId) const;
 
-        EdgeKey key(sourceId, destId);
-        auto it = edgeBitmaps_.find(key);
-        if (it != edgeBitmaps_.end()) {
-            // Window semantics: edge must be present in this exact snapshot.
-            return it->second.getBit(snapshotId);
-        }
-        return false;
-    }
-
-    /**
-     * Update node property
-     */
     void updateNodeProperty(const std::string& nodeId,
                            const std::string& propertyKey,
                            const std::string& propertyValue,
-                           uint32_t snapshotId) {
-        std::lock_guard<std::mutex> lock(mutex_);
+                           uint32_t snapshotId);
 
-        auto& propDict = nodeProperties_[nodeId];
-        propDict.addOrUpdateProperty(propertyKey, propertyValue, snapshotId);
-
-        if (nodeProperties_.size() > totalNodesWithProperties_) {
-            totalNodesWithProperties_ = nodeProperties_.size();
-        }
-    }
-
-    /**
-     * Update edge property
-     */
     void updateEdgeProperty(const std::string& sourceId,
                            const std::string& destId,
                            const std::string& propertyKey,
                            const std::string& propertyValue,
-                           uint32_t snapshotId) {
-        std::lock_guard<std::mutex> lock(mutex_);
+                           uint32_t snapshotId);
 
-        EdgeKey key(sourceId, destId);
-        auto& propDict = edgeProperties_[key];
-        propDict.addOrUpdateProperty(propertyKey, propertyValue, snapshotId);
-    }
-
-    /**
-     * Get node property value at specific snapshot
-     */
+    // Returns "" if the property has no value at that snapshot.
     std::string getNodePropertyAtSnapshot(const std::string& nodeId,
                                          const std::string& propertyKey,
-                                         uint32_t snapshotId) const {
-        std::lock_guard<std::mutex> lock(mutex_);
+                                         uint32_t snapshotId) const;
 
-        auto it = nodeProperties_.find(nodeId);
-        if (it != nodeProperties_.end()) {
-            return it->second.getValueAtSnapshot(propertyKey, snapshotId);
-        }
-        return "";
-    }
-
-    /**
-     * Get edge property value at specific snapshot
-     */
+    // Returns "" if the property has no value at that snapshot.
     std::string getEdgePropertyAtSnapshot(const std::string& sourceId,
                                          const std::string& destId,
                                          const std::string& propertyKey,
-                                         uint32_t snapshotId) const {
-        std::lock_guard<std::mutex> lock(mutex_);
+                                         uint32_t snapshotId) const;
 
-        EdgeKey key(sourceId, destId);
-        auto it = edgeProperties_.find(key);
-        if (it != edgeProperties_.end()) {
-            return it->second.getValueAtSnapshot(propertyKey, snapshotId);
-        }
-        return "";
-    }
+    // Edges whose bit for this exact snapshot is set.
+    std::vector<EdgeKey> getEdgesAtSnapshot(uint32_t snapshotId) const;
 
-    /**
-     * Get all edges that exist at a specific snapshot
-     */
-    std::vector<EdgeKey> getEdgesAtSnapshot(uint32_t snapshotId) const {
-        std::lock_guard<std::mutex> lock(mutex_);
+    // Counts triangles among the edges present in this snapshot, by
+    // intersecting the Roaring neighbour sets of each edge's endpoints.
+    uint64_t countTrianglesAtSnapshot(uint32_t snapshotId) const;
 
-        std::vector<EdgeKey> edges;
-        for (const auto& [key, bitmap] : edgeBitmaps_) {
-            if (bitmap.getBit(snapshotId)) {
-                edges.push_back(key);
-            }
-        }
-        return edges;
-    }
-
-    /**
-     * Count triangles at specific snapshot using optimized Roaring bitmap operations
-     *
-     * Algorithm: For each edge (u,v), compute neighbors(u) ∩ neighbors(v)
-     * The cardinality gives the number of common neighbors = triangles with edge (u,v)
-     * Uses AVX2 SIMD instructions (vpand) for parallel bitmap intersection
-     *
-     * @param snapshotId Snapshot to count triangles in
-     * @return Number of triangles
-     */
-    uint64_t countTrianglesAtSnapshot(uint32_t snapshotId) const {
-        std::lock_guard<std::mutex> lock(mutex_);
-
-        // Step 1: Create bidirectional mapping: string nodeId ↔ uint32_t index
-        std::map<std::string, uint32_t> nodeToIndex;
-        std::vector<std::string> indexToNode;
-        uint32_t nextIndex = 0;
-
-        // Collect all edges at this snapshot and build node index
-        std::vector<EdgeKey> edges;
-        for (const auto& [key, bitmap] : edgeBitmaps_) {
-            if (bitmap.getBit(snapshotId)) {
-                edges.push_back(key);
-
-                if (nodeToIndex.find(key.sourceId) == nodeToIndex.end()) {
-                    nodeToIndex[key.sourceId] = nextIndex++;
-                    indexToNode.push_back(key.sourceId);
-                }
-                if (nodeToIndex.find(key.destId) == nodeToIndex.end()) {
-                    nodeToIndex[key.destId] = nextIndex++;
-                    indexToNode.push_back(key.destId);
-                }
-            }
-        }
-
-        if (edges.empty()) return 0;
-
-        // Step 2: Build adjacency using Roaring bitmaps with integer node indices
-        std::map<uint32_t, roaring_bitmap_t*> neighbors;
-        for (uint32_t i = 0; i < nextIndex; i++) {
-            neighbors[i] = roaring_bitmap_create();
-        }
-
-        for (const auto& edge : edges) {
-            uint32_t u = nodeToIndex[edge.sourceId];
-            uint32_t v = nodeToIndex[edge.destId];
-
-            // Undirected graph: add both directions
-            roaring_bitmap_add(neighbors[u], v);
-            roaring_bitmap_add(neighbors[v], u);
-        }
-
-        // Step 3: Count triangles using SIMD-optimized bitmap intersection
-        uint64_t triangleCount = 0;
-
-        for (const auto& edge : edges) {
-            uint32_t u = nodeToIndex[edge.sourceId];
-            uint32_t v = nodeToIndex[edge.destId];
-
-            if (u > v) continue;  // Process each edge only once
-
-            // Compute intersection: neighbors(u) ∩ neighbors(v)
-            // roaring_bitmap_and() uses AVX2 SIMD instructions for parallel processing:
-            //   vmovdqa ymm0, [u_bitmap]  ; Load 256 bits
-            //   vpand ymm0, ymm0, [v_bitmap]  ; Parallel AND
-            roaring_bitmap_t* intersection = roaring_bitmap_and(neighbors[u], neighbors[v]);
-
-            // Cardinality = number of common neighbors = triangles containing edge (u,v)
-            triangleCount += roaring_bitmap_get_cardinality(intersection);
-
-            roaring_bitmap_free(intersection);
-        }
-
-        // Cleanup
-        for (auto& [idx, bitmap] : neighbors) {
-            roaring_bitmap_free(bitmap);
-        }
-
-        // Each triangle counted 3 times (once per edge), divide by 3
-        return triangleCount / 3;
-    }
-
-    /**
-     * Count triangles across a range of snapshots
-     * Uses Roaring bitmap operations for maximum efficiency
-     *
-     * @param startSnapshot First snapshot in range
-     * @param endSnapshot Last snapshot in range
-     * @return Map of snapshot ID to triangle count
-     */
+    // countTrianglesAtSnapshot() for every snapshot in [startSnapshot, endSnapshot].
     std::map<uint32_t, uint64_t> countTrianglesInRange(
         uint32_t startSnapshot,
-        uint32_t endSnapshot) const {
-        std::map<uint32_t, uint64_t> results;
+        uint32_t endSnapshot) const;
 
-        // For each snapshot in range, count triangles
-        for (uint32_t snapId = startSnapshot; snapId <= endSnapshot; ++snapId) {
-            results[snapId] = countTrianglesAtSnapshot(snapId);
-        }
+    bool shouldCreateSnapshot() const;
 
-        return results;
-    }
+    // Returns the ID of the snapshot that was closed.
+    uint32_t closeCurrentSnapshot();
 
-    /**
-     * Check if snapshot should be created
-     */
-    bool shouldCreateSnapshot() const {
-        return snapshotManager_->shouldCreateSnapshot();
-    }
+    // Returns the ID of the new snapshot.
+    uint32_t openNewSnapshot();
 
-    /**
-     * Close current snapshot
-     */
-    uint32_t closeCurrentSnapshot() {
-        return snapshotManager_->closeCurrentSnapshot();
-    }
+    uint32_t getCurrentSnapshotId() const;
 
-    /**
-     * Open new snapshot
-     * Starts a new window for incoming edges.
-     */
-    uint32_t openNewSnapshot() {
-        std::lock_guard<std::mutex> lock(mutex_);
-
-        uint32_t newSnapshotId = snapshotManager_->openNewSnapshot();
-
-        return newSnapshotId;
-    }
-
-    /**
-     * Get current snapshot ID
-     */
-    uint32_t getCurrentSnapshotId() const {
-        return snapshotManager_->getCurrentSnapshotId();
-    }
-
-    /**
-     * Get statistics
-     */
     struct Stats {
         uint64_t totalEdgesTracked;
         uint64_t totalNodesWithProperties;
@@ -401,128 +154,45 @@ class TemporalStore {
         size_t memoryUsageBytes;
     };
 
-    Stats getStats() const {
-        std::lock_guard<std::mutex> lock(mutex_);
+    Stats getStats() const;
 
-        Stats stats;
-        stats.totalEdgesTracked = totalEdgesTracked_;
-        stats.totalNodesWithProperties = totalNodesWithProperties_;
-        stats.currentSnapshotId = snapshotManager_->getCurrentSnapshotId();
-        stats.currentSnapshotEdgeCount = snapshotManager_->getCurrentEdgeCount();
+    uint32_t getGraphId() const;
 
-        // Estimate memory usage
-        stats.memoryUsageBytes = 0;
-        for (const auto& [key, bitmap] : edgeBitmaps_) {
-            stats.memoryUsageBytes += bitmap.getSizeBytes();
-            stats.memoryUsageBytes += key.sourceId.size() + key.destId.size();
-        }
+    uint32_t getPartitionId() const;
 
-        return stats;
-    }
+    SnapshotManager* getSnapshotManager();
 
     /**
-     * Get graph ID
-     */
-    uint32_t getGraphId() const {
-        return graphId_;
-    }
-
-    /**
-     * Get partition ID
-     */
-    uint32_t getPartitionId() const {
-        return partitionId_;
-    }
-
-    /**
-     * Get snapshot manager (for external configuration)
-     */
-    SnapshotManager* getSnapshotManager() {
-        return snapshotManager_.get();
-    }
-
-
-
-    /**
-     * Persist only the current in-memory window as an append-only delta file.
-     * This avoids rewriting cumulative bitmap indexes on every snapshot close.
+     * Writes the in-memory window to graph{G}_part{P}_snap{S}.delta and
+     * clears it from memory. On failure the window is put back.
      */
     bool saveBitmapIndexToDisk(const std::string& baseDir,
                                uint32_t closedSnapshotId,
-                               uint64_t* savedEdgeCount = nullptr) {
-        // Move the current window out in O(1) under lock, then persist outside the lock.
-        decltype(edgeBitmaps_) windowBitmaps;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            windowBitmaps.swap(edgeBitmaps_);
-            totalEdgesTracked_ = 0;
-        }
-
-        bool saved = TemporalStorePersistence::appendBitmapDeltaWindow(
-            baseDir, graphId_, partitionId_, closedSnapshotId, windowBitmaps, savedEdgeCount);
-
-        if (!saved) {
-            // Restore data on failure to avoid dropping the in-memory window.
-            std::lock_guard<std::mutex> lock(mutex_);
-            edgeBitmaps_.insert(windowBitmaps.begin(), windowBitmaps.end());
-            totalEdgesTracked_ = edgeBitmaps_.size();
-            return false;
-        }
-        return true;
-    }
+                               uint64_t* savedEdgeCount = nullptr);
 
     /**
-     * Append one record to graph{G}_part{P}_snapmeta.bin.
-     * newEdgesInSnapshot is the count of edges first seen in closedSnapshotId.
+     * Appends one record to graph{G}_part{P}_snapmeta.bin, using the number
+     * of edges currently in memory as the total.
      */
     bool appendSnapshotMetaToDisk(const std::string& baseDir,
                                   uint32_t closedSnapshotId,
-                                  uint64_t newEdgesInSnapshot = 0) {
-        uint64_t totalEdges;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            totalEdges = edgeBitmaps_.size();
-        }
-        std::string metaPath = TemporalStorePersistence::generateMetaFilePath(
-            baseDir, graphId_, partitionId_);
-        return TemporalStorePersistence::appendSnapshotMeta(
-            metaPath, graphId_, partitionId_,
-            closedSnapshotId, totalEdges, newEdgesInSnapshot);
-    }
+                                  uint64_t newEdgesInSnapshot = 0);
 
     /**
-     * Append one record to graph{G}_part{P}_snapmeta.bin with explicit total edge count.
-     * Use this in window mode where edgeBitmaps_ may already be rotated/cleared.
+     * Appends one record to graph{G}_part{P}_snapmeta.bin with an explicit
+     * total. Use this after saveBitmapIndexToDisk(), which empties memory.
      */
     bool appendSnapshotMetaToDisk(const std::string& baseDir,
                                   uint32_t closedSnapshotId,
                                   uint64_t totalEdgesInSnapshot,
-                                  uint64_t newEdgesInSnapshot) {
-        std::string metaPath = TemporalStorePersistence::generateMetaFilePath(
-            baseDir, graphId_, partitionId_);
-        return TemporalStorePersistence::appendSnapshotMeta(
-            metaPath, graphId_, partitionId_,
-            closedSnapshotId, totalEdgesInSnapshot, newEdgesInSnapshot);
-    }
+                                  uint64_t newEdgesInSnapshot);
 
     /**
-     * Load graph{G}_part{P}_bitmaps.ebm and restore edgeBitmaps_ + snapshotId.
+     * Loads a legacy graph{G}_part{P}_bitmaps.ebm file into memory and sets
+     * the current snapshot ID from it. Fails if the file's graph or
+     * partition ID differs from this store's.
      */
-    bool loadBitmapIndexFromDisk(const std::string& filePath) {
-        uint32_t graphId, partitionId, latestSnapshotId;
-        std::unordered_map<EdgeKey, EdgeLifespanBitmap, EdgeKey::Hash> edgeBitmaps;
-
-        bool success = TemporalStorePersistence::loadBitmapIndex(
-            filePath, graphId, partitionId, latestSnapshotId, edgeBitmaps);
-        if (!success) return false;
-        if (graphId != graphId_ || partitionId != partitionId_) return false;
-
-        std::lock_guard<std::mutex> lock(mutex_);
-        edgeBitmaps_        = std::move(edgeBitmaps);
-        totalEdgesTracked_  = edgeBitmaps_.size();
-        snapshotManager_->setCurrentSnapshotId(latestSnapshotId);
-        return true;
-    }
+    bool loadBitmapIndexFromDisk(const std::string& filePath);
 };
 #endif  // TEMPORAL_STORE_H
 
