@@ -126,6 +126,13 @@ set(HEADERS globals.h
         src/rag/agent/PlanDecoder.h
         src/rag/agent/Responder.h
         src/rag/util/LLMUtils.h
+        src/temporalstore/SnapshotManager.h
+        src/temporalstore/BitmapCompression.h
+        src/temporalstore/EdgeLifespanBitmap.h
+        src/temporalstore/PropertyIntervalDictionary.h
+        src/temporalstore/TemporalStorePersistence.h
+        src/temporalstore/TemporalStore.h
+        src/temporalstore/TemporalQueryExecutor.h
 
 
 )
@@ -249,6 +256,13 @@ set(SOURCES src/backend/JasmineGraphBackend.cpp
         src/rag/agent/PlanDecoder.cpp
         src/rag/agent/Responder.cpp
         src/rag/util/LLMUtils.cpp
+        src/temporalstore/SnapshotManager.cpp
+        src/temporalstore/BitmapCompression.cpp
+        src/temporalstore/EdgeLifespanBitmap.cpp
+        src/temporalstore/PropertyIntervalDictionary.cpp
+        src/temporalstore/TemporalStorePersistence.cpp
+        src/temporalstore/TemporalStore.cpp
+        src/temporalstore/TemporalQueryExecutor.cpp
 
 
 
