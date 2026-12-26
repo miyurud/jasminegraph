@@ -120,6 +120,5 @@ void SnapshotManager::setCurrentSnapshotId(uint32_t snapshotId) {
 SnapshotManager::SnapshotMode SnapshotManager::stringToMode(const std::string& modeStr) {
     if (modeStr == "time") return SnapshotMode::TIME_BASED;
     if (modeStr == "count") return SnapshotMode::COUNT_BASED;
-    if (modeStr == "hybrid") return SnapshotMode::HYBRID;
-    return SnapshotMode::HYBRID;  // Default
+    return SnapshotMode::HYBRID;  // "hybrid" and anything unrecognised
 }
