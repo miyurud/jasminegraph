@@ -69,43 +69,7 @@ Simplify, Document, Enable, Disable, Reduce and Revert.
 - Disclose known limitations and unresolved issues.
 - Never claim that unexecuted tests have passed.
 
-## 4. Pull request description template
-
-Use the following structure and omit irrelevant sections.
-
-### Summary
-
-Briefly describe the purpose of the change.
-
-### Motivation
-
-Explain the existing problem and why the change is necessary.
-
-### Changes
-
-- List the significant changes.
-
-### Implementation details
-
-Explain relevant algorithms and architectural decisions.
-
-### Testing
-
-Describe the tests executed, environment and results.
-
-### Performance impact
-
-Report relevant latency, throughput, memory or storage changes.
-
-### Limitations
-
-Document known limitations and unresolved edge cases.
-
-### Related issues
-
-Use `Closes #<issue_number>` when the PR resolves the issue.
-
-## 5. Mandatory verification
+## 4. Mandatory verification
 
 Before creating a commit or opening a PR, complete these checks.
 
@@ -121,7 +85,7 @@ Before creating a commit or opening a PR, complete these checks.
 - Resolve merge conflicts before opening the PR.
 - Report any verification steps that could not be completed.
 
-## 6. Authorization
+## 5. Authorization
 
 - Do not commit, push or open a PR without user authorization.
 - Do not force push or rewrite published history without explicit approval.
