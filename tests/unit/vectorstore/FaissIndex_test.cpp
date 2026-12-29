@@ -26,6 +26,7 @@ class FaissIndexTest : public ::testing::Test {
         index = FaissIndex::getInstance(2, directory + "/vectors");
     }
 
+private:
     FaissIndex* index = nullptr;  // Owned by the FaissIndex factory.
 };
 
