@@ -5,7 +5,8 @@ This workspace uses Antigravity Customizations to enforce engineering consistenc
 ## Quick Index & Map
 
 *   **C++ Coding Standards**: [.agents/rules/01_coding_standards.md](.agents/rules/01_coding_standards.md) (smart pointers, non-blocking network socket patterns, secrets, legacy refactor RFCs)
-*   **Agent Behavioral Constraints**: [.agents/rules/02_agent_behavior.md](.agents/rules/02_agent_behavior.md) (scope limits, Git commit standards [cbea.ms], Docker build & Valgrind commands)
+*   **Agent Behavioral Constraints**: [.agents/rules/02_agent_behavior.md](.agents/rules/02_agent_behavior.md) (scope limits, Docker build & Valgrind commands)
+*   Follow the [Git commit and pull request guidelines](.agents/rules/03_git_guidelines.md) when drafting messages, creating commits or preparing pull requests.
 *   **Subsystem Architectural Specifications**: [.agents/rules/architecture/](.agents/rules/architecture/)
 
 ## Governance & Human Approval Gate
