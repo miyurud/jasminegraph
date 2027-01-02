@@ -97,6 +97,9 @@ std::vector<std::pair<faiss::idx_t, float>> FaissIndex::search(
   index->search(1, query.data(), k, distances.data(), indices.data());
   std::vector<std::pair<faiss::idx_t, float>> results;
   for (int i = 0; i < k; i++) {
+    if (indices[i] == -1) {
+      continue;
+    }
     results.emplace_back(indices[i], distances[i]);
   }
   return results;
